@@ -399,3 +399,31 @@ func (c *Client) SetTaskItemStatus(projectSlug string, itemID int, status string
 	err := c.do(http.MethodPatch, fmt.Sprintf("/projects/%s/tasks/items/%d/status", projectSlug, itemID), map[string]any{"status": status}, &out)
 	return out, err
 }
+
+// ---- Sugerencias del proyecto (panel de sugerencias de colaboradores) ----
+
+// ListSuggestions lista las sugerencias de un proyecto
+// (GET /projects/{slug}/tasks/suggestions).
+func (c *Client) ListSuggestions(projectSlug string) ([]map[string]any, error) {
+	var out []map[string]any
+	err := c.do(http.MethodGet, fmt.Sprintf("/projects/%s/tasks/suggestions", projectSlug), nil, &out)
+	return out, err
+}
+
+// CreateSuggestion propone una sugerencia
+// (POST /projects/{slug}/tasks/suggestions). payload: contenido (obligatorio),
+// titulo y categoria (opcionales).
+func (c *Client) CreateSuggestion(projectSlug string, payload map[string]any) (map[string]any, error) {
+	var out map[string]any
+	err := c.do(http.MethodPost, fmt.Sprintf("/projects/%s/tasks/suggestions", projectSlug), payload, &out)
+	return out, err
+}
+
+// SetSuggestionStatus cambia el estado de una sugerencia
+// (PATCH /projects/{slug}/tasks/suggestions/{id}/estado). estado: abierta|
+// en_revision|aceptada|implementada|descartada.
+func (c *Client) SetSuggestionStatus(projectSlug string, suggestionID int, estado string) (map[string]any, error) {
+	var out map[string]any
+	err := c.do(http.MethodPatch, fmt.Sprintf("/projects/%s/tasks/suggestions/%d/estado", projectSlug, suggestionID), map[string]any{"estado": estado}, &out)
+	return out, err
+}

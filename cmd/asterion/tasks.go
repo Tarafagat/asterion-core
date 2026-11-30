@@ -28,12 +28,101 @@ func tasksCmd() *cobra.Command {
 		tasksAddCmd(),
 		tasksSetStatusCmd(),
 		tasksImportCmd(),
+		tasksSuggestionsCmd(),
+		tasksSuggestCmd(),
+		tasksSuggestionStatusCmd(),
 	)
 	return root
 }
 
 func validTaskStatus(s string) bool {
 	return s == "pendiente" || s == "en_progreso" || s == "completada"
+}
+
+func validSuggestionStatus(s string) bool {
+	switch s {
+	case "abierta", "en_revision", "aceptada", "implementada", "descartada":
+		return true
+	}
+	return false
+}
+
+func tasksSuggestionsCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "suggestions <proyecto>",
+		Short: "Lista las sugerencias del proyecto (con sus IDs)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := newAPIClient()
+			if err != nil {
+				return err
+			}
+			out, err := client.ListSuggestions(args[0])
+			if err != nil {
+				return err
+			}
+			printJSON(out)
+			return nil
+		},
+	}
+}
+
+func tasksSuggestCmd() *cobra.Command {
+	var titulo, categoria string
+	cmd := &cobra.Command{
+		Use:   "suggest <proyecto> <contenido>",
+		Short: "Propone una sugerencia para el proyecto",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := newAPIClient()
+			if err != nil {
+				return err
+			}
+			payload := map[string]any{"contenido": args[1]}
+			if titulo != "" {
+				payload["titulo"] = titulo
+			}
+			if categoria != "" {
+				payload["categoria"] = categoria
+			}
+			out, err := client.CreateSuggestion(args[0], payload)
+			if err != nil {
+				return err
+			}
+			printJSON(out)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&titulo, "titulo", "", "Título de la sugerencia (opcional)")
+	cmd.Flags().StringVar(&categoria, "categoria", "", "Categoría (opcional, default general)")
+	return cmd
+}
+
+func tasksSuggestionStatusCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "suggestion-status <proyecto> <id> <estado>",
+		Short: "Cambia el estado de una sugerencia (abierta|en_revision|aceptada|implementada|descartada)",
+		Args:  cobra.ExactArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id, err := strconv.Atoi(args[1])
+			if err != nil {
+				return fmt.Errorf("id debe ser un número: %w", err)
+			}
+			if !validSuggestionStatus(args[2]) {
+				return fmt.Errorf("estado inválido %q (usa abierta|en_revision|aceptada|implementada|descartada)", args[2])
+			}
+			client, err := newAPIClient()
+			if err != nil {
+				return err
+			}
+			out, err := client.SetSuggestionStatus(args[0], id, args[2])
+			if err != nil {
+				return err
+			}
+			printJSON(out)
+			return nil
+		},
+	}
 }
 
 func tasksBoardCmd() *cobra.Command {
