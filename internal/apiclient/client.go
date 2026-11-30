@@ -352,3 +352,50 @@ func (c *Client) CheckoutMarketplacePlugin(slug string) (map[string]any, error) 
 	err := c.do(http.MethodPost, fmt.Sprintf("/marketplace/plugins/%s/checkout", slug), nil, &out)
 	return out, err
 }
+
+// ---- Tasks (checklist por proyecto: fases y tareas) ----
+
+// GetTaskBoard devuelve las fases de un proyecto, cada una con sus tareas e
+// IDs (GET /projects/{slug}/tasks/board). Es lo que hace falta para conocer
+// el phase_id al que agregar una tarea.
+func (c *Client) GetTaskBoard(projectSlug string) (map[string]any, error) {
+	var out map[string]any
+	err := c.do(http.MethodGet, fmt.Sprintf("/projects/%s/tasks/board", projectSlug), nil, &out)
+	return out, err
+}
+
+// CreateTaskPhase crea una fase nueva en el checklist del proyecto
+// (POST /projects/{slug}/tasks/phases).
+func (c *Client) CreateTaskPhase(projectSlug, name, description string) (map[string]any, error) {
+	payload := map[string]any{"name": name}
+	if description != "" {
+		payload["description"] = description
+	}
+	var out map[string]any
+	err := c.do(http.MethodPost, fmt.Sprintf("/projects/%s/tasks/phases", projectSlug), payload, &out)
+	return out, err
+}
+
+// CreateTaskItem agrega una tarea a una fase
+// (POST /projects/{slug}/tasks/phases/{phaseID}/items). status es uno de
+// pendiente|en_progreso|completada (vacío = pendiente, el default de la API).
+func (c *Client) CreateTaskItem(projectSlug string, phaseID int, title, description, status string) (map[string]any, error) {
+	payload := map[string]any{"title": title}
+	if description != "" {
+		payload["description"] = description
+	}
+	if status != "" {
+		payload["status"] = status
+	}
+	var out map[string]any
+	err := c.do(http.MethodPost, fmt.Sprintf("/projects/%s/tasks/phases/%d/items", projectSlug, phaseID), payload, &out)
+	return out, err
+}
+
+// SetTaskItemStatus cambia el estado de una tarea
+// (PATCH /projects/{slug}/tasks/items/{itemID}/status).
+func (c *Client) SetTaskItemStatus(projectSlug string, itemID int, status string) (map[string]any, error) {
+	var out map[string]any
+	err := c.do(http.MethodPatch, fmt.Sprintf("/projects/%s/tasks/items/%d/status", projectSlug, itemID), map[string]any{"status": status}, &out)
+	return out, err
+}

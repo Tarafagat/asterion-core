@@ -43,6 +43,7 @@ func main() {
 		localCmd(),
 		cloudCmd(),
 		projectsCmd(),
+		tasksCmd(),
 		cloudAccountsCmd(),
 		instancesCmd(),
 		provisionCmd(),
