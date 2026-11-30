@@ -400,6 +400,29 @@ func (c *Client) SetTaskItemStatus(projectSlug string, itemID int, status string
 	return out, err
 }
 
+// ---- Stages (etapas que agrupan fases) ----
+
+// CreateStage crea una etapa en el proyecto
+// (POST /projects/{slug}/tasks/stages). payload: name (obligatorio), description
+// y responsable_id opcionales.
+func (c *Client) CreateStage(projectSlug string, payload map[string]any) (map[string]any, error) {
+	var out map[string]any
+	err := c.do(http.MethodPost, fmt.Sprintf("/projects/%s/tasks/stages", projectSlug), payload, &out)
+	return out, err
+}
+
+// MovePhaseToStage mueve una fase a una etapa (o la saca, con stageID nil)
+// (PATCH /projects/{slug}/tasks/phases/{phaseID}/stage).
+func (c *Client) MovePhaseToStage(projectSlug string, phaseID int, stageID *int) (map[string]any, error) {
+	var sid any
+	if stageID != nil {
+		sid = *stageID
+	}
+	var out map[string]any
+	err := c.do(http.MethodPatch, fmt.Sprintf("/projects/%s/tasks/phases/%d/stage", projectSlug, phaseID), map[string]any{"stage_id": sid}, &out)
+	return out, err
+}
+
 // ---- Sugerencias del proyecto (panel de sugerencias de colaboradores) ----
 
 // ListSuggestions lista las sugerencias de un proyecto

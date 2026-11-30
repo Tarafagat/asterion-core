@@ -31,8 +31,69 @@ func tasksCmd() *cobra.Command {
 		tasksSuggestionsCmd(),
 		tasksSuggestCmd(),
 		tasksSuggestionStatusCmd(),
+		tasksAddStageCmd(),
+		tasksMovePhaseCmd(),
 	)
 	return root
+}
+
+func tasksAddStageCmd() *cobra.Command {
+	var desc string
+	cmd := &cobra.Command{
+		Use:   "add-stage <proyecto> <nombre>",
+		Short: "Crea una etapa (stage) que agrupa fases",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := newAPIClient()
+			if err != nil {
+				return err
+			}
+			payload := map[string]any{"name": args[1]}
+			if desc != "" {
+				payload["description"] = desc
+			}
+			out, err := client.CreateStage(args[0], payload)
+			if err != nil {
+				return err
+			}
+			printJSON(out)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&desc, "desc", "", "Descripción de la etapa")
+	return cmd
+}
+
+func tasksMovePhaseCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "move-phase <proyecto> <fase-id> <stage-id|none>",
+		Short: "Mueve una fase a una etapa (o 'none' para sacarla de toda etapa)",
+		Args:  cobra.ExactArgs(3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			phaseID, err := strconv.Atoi(args[1])
+			if err != nil {
+				return fmt.Errorf("fase-id debe ser un número: %w", err)
+			}
+			var stagePtr *int
+			if args[2] != "none" && args[2] != "0" {
+				sid, err := strconv.Atoi(args[2])
+				if err != nil {
+					return fmt.Errorf("stage-id debe ser un número o 'none': %w", err)
+				}
+				stagePtr = &sid
+			}
+			client, err := newAPIClient()
+			if err != nil {
+				return err
+			}
+			out, err := client.MovePhaseToStage(args[0], phaseID, stagePtr)
+			if err != nil {
+				return err
+			}
+			printJSON(out)
+			return nil
+		},
+	}
 }
 
 func validTaskStatus(s string) bool {
