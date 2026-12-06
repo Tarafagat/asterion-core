@@ -210,6 +210,7 @@ func ImportEnv(name, path string) (EnvImportResult, error) {
 	}
 	result := EnvImportResult{}
 	values := map[string]string{}
+	seenImported := map[string]bool{}
 	for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -234,7 +235,10 @@ func ImportEnv(name, path string) (EnvImportResult, error) {
 			continue
 		}
 		values[key] = parseDotenvValue(strings.TrimSpace(rawValue))
-		result.Imported = append(result.Imported, key)
+		if !seenImported[key] {
+			seenImported[key] = true
+			result.Imported = append(result.Imported, key)
+		}
 	}
 	if len(values) == 0 {
 		return result, fmt.Errorf("no encontré claves del config_schema en %s", path)
