@@ -12,6 +12,15 @@ estimado se convierte en una factura real, en fleet management, y en el
 resto de los servicios pagos — Core nunca cobra ni factura a nadie, solo
 estima y muestra.
 
+## Filosofía V1: una sola plataforma, local-first
+
+Asterion se construye como **una sola plataforma**: Core, CLI, agente, plugins y
+Asterion Cloud comparten los mismos contratos. El proyecto y su tablero pueden
+vivir en archivos `.asterion` y Markdown sin Cloud; conectar Cloud es una
+decisión explícita del usuario. Los backends se empaquetan como plugins, se
+identifican por instancia/puerto en el Service Registry y su configuración se
+puede exportar/importar como `.env` cifrado, sin exponer secretos en logs.
+
 Motor de aprovisionamiento multi-nube de Asterion, en Go. Un solo lugar
 para la lógica de proveedores (AWS/Azure/GCP/OCI, y los que se agreguen
 después), consumido tanto por el CLI como por la API de Asterion — nadie

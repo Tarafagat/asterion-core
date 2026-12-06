@@ -49,3 +49,16 @@ asterion tasks local disconnect
 - El local es la fuente de verdad para trabajar.
 - Cloud es la capa extra de administración, equipo, permisos y auditoría.
 - Un proyecto puede vivir para siempre sin Cloud.
+
+## Plugin config y .env
+
+Para un backend empaquetado como plugin, la configuración también puede viajar
+por `.env`:
+
+```bash
+asterion plugin config export mi-backend --out .asterion/env --force
+asterion plugin config import mi-backend --file .asterion/env
+```
+
+El import solo toma claves declaradas en `config_schema`, acepta claves planas
+o `ASTERION_PLUGIN_CONFIG_*`, cifra los valores y nunca los imprime.
