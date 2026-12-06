@@ -185,3 +185,83 @@ func dotenvValue(value string) string {
 	value = strings.ReplaceAll(value, "\r", "")
 	return "\"" + value + "\""
 }
+
+type EnvImportResult struct {
+	Imported []string
+	Skipped  []string
+}
+
+// ImportEnv lee un .env y copia sus claves al config cifrado del plugin.
+// Acepta tanto claves planas (MYSQL_HOST) como ASTERION_PLUGIN_CONFIG_MYSQL_HOST.
+// Solo importa claves declaradas en el config_schema del plugin y nunca
+// devuelve ni loguea valores.
+func ImportEnv(name, path string) (EnvImportResult, error) {
+	installed, err := Get(name)
+	if err != nil {
+		return EnvImportResult{}, err
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return EnvImportResult{}, err
+	}
+	known := map[string]bool{}
+	for _, field := range installed.Manifest.ConfigSchema {
+		known[field.Key] = true
+	}
+	result := EnvImportResult{}
+	values := map[string]string{}
+	for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		key, rawValue, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		if strings.HasPrefix(key, "ASTERION_PLUGIN_CONFIG_") {
+			key = strings.ToLower(strings.TrimPrefix(key, "ASTERION_PLUGIN_CONFIG_"))
+		} else if strings.HasPrefix(key, "ASTERION_PLUGIN_") {
+			result.Skipped = append(result.Skipped, key)
+			continue
+		} else {
+			key = strings.ToLower(key)
+		}
+		if !known[key] {
+			result.Skipped = append(result.Skipped, key)
+			continue
+		}
+		values[key] = parseDotenvValue(strings.TrimSpace(rawValue))
+		result.Imported = append(result.Imported, key)
+	}
+	if len(values) == 0 {
+		return result, fmt.Errorf("no encontré claves del config_schema en %s", path)
+	}
+	sort.Strings(result.Imported)
+	sort.Strings(result.Skipped)
+	if err := SetConfig(name, values); err != nil {
+		return result, err
+	}
+	return result, nil
+}
+
+func parseDotenvValue(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"' {
+		value = value[1 : len(value)-1]
+		value = strings.ReplaceAll(value, `\n`, "\n")
+		value = strings.ReplaceAll(value, `\r`, "")
+		value = strings.ReplaceAll(value, `\"`, `"`)
+		value = strings.ReplaceAll(value, `\\`, `\`)
+		return value
+	}
+	if len(value) >= 2 && value[0] == '\'' && value[len(value)-1] == '\'' {
+		return value[1 : len(value)-1]
+	}
+	if idx := strings.Index(value, " #"); idx >= 0 {
+		value = strings.TrimSpace(value[:idx])
+	}
+	return value
+}

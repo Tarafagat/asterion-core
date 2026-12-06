@@ -626,8 +626,45 @@ func pluginConfigCmd() *cobra.Command {
 		Use:   "config",
 		Short: "Configuración de un plugin (se guarda cifrada en esta máquina, nunca en el cliente)",
 	}
-	root.AddCommand(pluginConfigSetCmd(), pluginConfigShowCmd(), pluginConfigExportCmd())
+	root.AddCommand(pluginConfigSetCmd(), pluginConfigShowCmd(), pluginConfigExportCmd(), pluginConfigImportCmd())
 	return root
+}
+
+func pluginConfigImportCmd() *cobra.Command {
+	var file string
+	var asJSON bool
+	cmd := &cobra.Command{
+		Use:   "import <name> --file <archivo.env>",
+		Short: "Importa un .env al config cifrado del plugin (sin mostrar valores)",
+		Long: "Lee un archivo .env y copia solo las claves declaradas en el config_schema del\n" +
+			"plugin. Acepta MYSQL_HOST o ASTERION_PLUGIN_CONFIG_MYSQL_HOST. No imprime\n" +
+			"valores ni secretos; solo las claves importadas/ignoradas.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if file == "" {
+				return fmt.Errorf("falta --file <archivo.env>")
+			}
+			result, err := plugins.ImportEnv(args[0], file)
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				printJSON(result)
+				return nil
+			}
+			fmt.Printf("✓ %d clave(s) importadas al config de %s\n", len(result.Imported), args[0])
+			for _, key := range result.Imported {
+				fmt.Println("  -", key)
+			}
+			if len(result.Skipped) > 0 {
+				fmt.Printf("  %d clave(s) ignoradas (no están en config_schema o son de identidad)\n", len(result.Skipped))
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&file, "file", "", "Archivo .env a importar")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "Salida JSON sin valores")
+	return cmd
 }
 
 func pluginConfigExportCmd() *cobra.Command {
