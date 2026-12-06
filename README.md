@@ -21,6 +21,15 @@ decisión explícita del usuario. Los backends se empaquetan como plugins, se
 identifican por instancia/puerto en el Service Registry y su configuración se
 puede exportar/importar como `.env` cifrado, sin exponer secretos en logs.
 
+### Estado de proveedores V1
+
+- **GCP, OCI y Vercel:** probados y listos.
+- **AWS y Azure:** contrato, capabilities e infraestructura de pruebas
+  construidos; adapters todavía **no probados contra cuentas reales**. Se
+  reportan como pendientes/simulados, nunca como recursos reales creados.
+- **Hostinger y SSH fijo:** conector SSH con prueba real al guardar; no
+  dependen de un adapter cloud.
+
 Motor de aprovisionamiento multi-nube de Asterion, en Go. Un solo lugar
 para la lógica de proveedores (AWS/Azure/GCP/OCI, y los que se agreguen
 después), consumido tanto por el CLI como por la API de Asterion — nadie
