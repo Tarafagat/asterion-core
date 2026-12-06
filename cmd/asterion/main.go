@@ -60,6 +60,7 @@ func main() {
 		containerCmd(),
 		imagesCmd(),
 		pluginsCmd(),
+		frontendCmd(),
 		doctorCmd(),
 		importCmd(),
 		mcpCmd(),

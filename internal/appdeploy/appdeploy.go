@@ -192,12 +192,12 @@ func Run(parent context.Context, spec Spec) (Result, error) {
 		return result, fmt.Errorf("HEAD quedó en %s, no en el commit solicitado %s", result.CommitAfter, spec.Commit)
 	}
 
-	commandEnv, err := loadEnvFile(spec.EnvFile)
+	commandEnv, err := LoadEnvFile(spec.EnvFile)
 	if err != nil {
 		return result, err
 	}
 	if spec.BuildCommand != "" {
-		out, err := shellOutput(ctx, spec.Path, spec.BuildCommand, commandEnv)
+		out, err := RunShell(ctx, spec.Path, spec.BuildCommand, commandEnv)
 		result.Steps = append(result.Steps, Step{Name: "build", OK: err == nil, Output: truncate(out, 6000)})
 		if err != nil {
 			return result, fmt.Errorf("build falló: %v", err)
@@ -205,7 +205,7 @@ func Run(parent context.Context, spec Spec) (Result, error) {
 	}
 
 	if spec.DeployCommand != "" {
-		out, err := shellOutput(ctx, spec.Path, spec.DeployCommand, commandEnv)
+		out, err := RunShell(ctx, spec.Path, spec.DeployCommand, commandEnv)
 		result.Steps = append(result.Steps, Step{Name: "deploy", OK: err == nil, Output: truncate(out, 6000)})
 		if err != nil {
 			return result, fmt.Errorf("deploy falló: %v", err)
@@ -245,7 +245,7 @@ func gitOutput(ctx context.Context, dir string, args ...string) (string, error) 
 	return truncate(strings.TrimSpace(string(out)), 6000), err
 }
 
-func shellOutput(ctx context.Context, dir, command string, env []string) (string, error) {
+func RunShell(ctx context.Context, dir, command string, env []string) (string, error) {
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
 		cmd = exec.CommandContext(ctx, "cmd", "/C", command)
@@ -260,10 +260,17 @@ func shellOutput(ctx context.Context, dir, command string, env []string) (string
 
 var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-func loadEnvFile(path string) ([]string, error) {
+func LoadEnvFile(path string) ([]string, error) {
 	env := os.Environ()
 	if path == "" {
 		return env, nil
+	}
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("env_file %s no existe o no es un archivo regular", path)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("env_file %s es accesible por grupo/otros; ejecuta chmod 600", path)
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
