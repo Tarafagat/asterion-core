@@ -31,6 +31,7 @@ func tasksCmd() *cobra.Command {
 		tasksSuggestionsCmd(),
 		tasksSuggestCmd(),
 		tasksSuggestionStatusCmd(),
+		tasksLocalCmd(),
 		tasksAddStageCmd(),
 		tasksMovePhaseCmd(),
 	)
