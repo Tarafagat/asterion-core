@@ -153,12 +153,20 @@ func Run(parent context.Context, spec Spec) (Result, error) {
 	}
 	result.CommitBefore = strings.TrimSpace(before)
 
-	dirty, err := gitOutput(ctx, spec.Path, "status", "--porcelain", "--untracked-files=no")
+	dirty, err := gitOutput(ctx, spec.Path, "status", "--porcelain", "--untracked-files=normal")
 	if err != nil {
 		return result, fmt.Errorf("no pude revisar el estado del repo: %w", err)
 	}
 	if strings.TrimSpace(dirty) != "" {
-		return result, fmt.Errorf("el repo tiene cambios locales sin commitear; el deploy se canceló para no pisarlos")
+		// No abortamos el deploy por cambios locales: los guardamos en un
+		// stash recuperable antes de actualizar la rama. Se informa el nombre
+		// exacto para que la persona pueda restaurarlos cuando quiera.
+		stashName := "asterion-deploy-" + time.Now().UTC().Format("20060102-150405")
+		if out, err := gitOutput(ctx, spec.Path, "stash", "push", "--include-untracked", "-m", stashName); err != nil {
+			return result, fmt.Errorf("el repo tiene cambios locales y no pude guardarlos en stash: %v (%s)", err, out)
+		}
+		result.Stashed = stashName
+		result.Steps = append(result.Steps, Step{Name: "git stash " + stashName, OK: true})
 	}
 
 	if out, err := gitOutput(ctx, spec.Path, "fetch", spec.Remote, spec.Branch, "--prune"); err != nil {
