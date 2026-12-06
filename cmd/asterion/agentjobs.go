@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 
+	"asterion-core/internal/appdeploy"
 	"asterion-core/internal/dbbackup"
 	"asterion-core/internal/osuser"
 	"asterion-core/internal/safety"
@@ -30,6 +31,8 @@ func executeJob(apiBaseURL, apiKey string, job PendingJob) {
 		executeSystemServiceDiscoverJob(apiBaseURL, apiKey, job)
 	case "system_service_control":
 		executeSystemServiceControlJob(apiBaseURL, apiKey, job)
+	case "app_deploy":
+		go executeAppDeployJob(apiBaseURL, apiKey, job)
 	default:
 		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, fmt.Sprintf("tipo de job desconocido: %q", job.JobType))
 	}
@@ -65,6 +68,20 @@ func executeSystemServiceControlJob(apiBaseURL, apiKey string, job PendingJob) {
 		return
 	}
 	postJobResult(apiBaseURL, apiKey, job.ID, true, map[string]any{"unit": unit}, "")
+}
+
+func executeAppDeployJob(apiBaseURL, apiKey string, job PendingJob) {
+	var spec appdeploy.Spec
+	if err := json.Unmarshal(job.Payload, &spec); err != nil {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, fmt.Sprintf("payload inválido: %v", err))
+		return
+	}
+	result, err := appdeploy.Run(context.Background(), spec)
+	if err != nil {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, result, err.Error())
+		return
+	}
+	postJobResult(apiBaseURL, apiKey, job.ID, true, result, "")
 }
 
 func executeOSUserJob(apiBaseURL, apiKey string, job PendingJob) {
