@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -86,6 +87,7 @@ func frontendBuildCmd() *cobra.Command {
 
 func frontendDeployCmd() *cobra.Command {
 	var path, buildCommand, deployCommand, envFile, healthURL string
+	var credentialsFile, credentialsJSON string
 	var firebaseProject, firebaseTarget string
 	var timeoutSeconds int
 	var skipBuild, dryRun, asJSON bool
@@ -119,10 +121,11 @@ func frontendDeployCmd() *cobra.Command {
 					return err
 				}
 			}
-			env, err := appdeploy.LoadEnvFile(envFile)
+			env, cleanup, err := firebaseCredentialEnv(credentialsFile, credentialsJSON, envFile)
 			if err != nil {
 				return err
 			}
+			defer cleanup()
 			opts := frontendDeployOptions{
 				Path: dir, BuildCommand: buildCommand, DeployCommand: deployCommand,
 				EnvFile: envFile, HealthURL: healthURL, SkipBuild: skipBuild,
@@ -147,6 +150,8 @@ func frontendDeployCmd() *cobra.Command {
 	cmd.Flags().StringVar(&firebaseProject, "firebase-project", "", "Atajo: Firebase project ID para generar el deploy")
 	cmd.Flags().StringVar(&firebaseTarget, "firebase-target", "", "Atajo: hosting target de Firebase (opcional)")
 	cmd.Flags().StringVar(&envFile, "env-file", "", "Archivo .env 600 con credenciales")
+	cmd.Flags().StringVar(&credentialsFile, "credentials-file", "", "JSON de service account (ruta); acepta '-' para leer stdin")
+	cmd.Flags().StringVar(&credentialsJSON, "credentials-json", "", "JSON de service account inline; usá '-' para pegarlo por stdin")
 	cmd.Flags().StringVar(&healthURL, "health-url", "", "URL a verificar después del deploy")
 	cmd.Flags().IntVar(&timeoutSeconds, "timeout", 900, "Timeout total en segundos")
 	cmd.Flags().BoolVar(&skipBuild, "skip-build", false, "No compilar; solo desplegar")
@@ -207,6 +212,57 @@ func fileExists(path string) bool {
 
 var firebaseProjectPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{4,62}[a-z0-9]$`)
 var firebaseTargetPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+
+func firebaseCredentialEnv(credentialsFile, credentialsJSON, envFile string) ([]string, func(), error) {
+	noop := func() {}
+	if credentialsFile != "" && credentialsJSON != "" {
+		return nil, noop, fmt.Errorf("usá --credentials-file o --credentials-json, no los dos")
+	}
+	env, err := appdeploy.LoadEnvFile(envFile)
+	if err != nil {
+		return nil, noop, err
+	}
+	var raw []byte
+	switch {
+	case credentialsJSON == "-" || credentialsFile == "-":
+		raw, err = io.ReadAll(os.Stdin)
+	case credentialsJSON != "":
+		raw = []byte(credentialsJSON)
+	case credentialsFile != "":
+		raw, err = os.ReadFile(credentialsFile)
+	default:
+		return env, noop, nil
+	}
+	if err != nil {
+		return nil, noop, fmt.Errorf("no pude leer las credenciales: %w", err)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed) == 0 {
+		return nil, noop, fmt.Errorf("las credenciales no son un JSON de service account válido")
+	}
+	file, err := os.CreateTemp("", "asterion-firebase-*.json")
+	if err != nil {
+		return nil, noop, err
+	}
+	name := file.Name()
+	cleanup := func() { _ = os.Remove(name) }
+	if err := file.Chmod(0o600); err != nil {
+		file.Close()
+		cleanup()
+		return nil, noop, err
+	}
+	if _, err := file.Write(raw); err != nil {
+		file.Close()
+		cleanup()
+		return nil, noop, err
+	}
+	if err := file.Close(); err != nil {
+		cleanup()
+		return nil, noop, err
+	}
+	env = append(env, "GOOGLE_APPLICATION_CREDENTIALS="+name)
+	return env, cleanup, nil
+}
 
 func firebaseDeployCommand(project, target string) (string, error) {
 	project = strings.TrimSpace(project)
