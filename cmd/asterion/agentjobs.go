@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 
 	"asterion-core/internal/appdeploy"
 	"asterion-core/internal/dbbackup"
@@ -33,6 +34,8 @@ func executeJob(apiBaseURL, apiKey string, job PendingJob) {
 		executeSystemServiceControlJob(apiBaseURL, apiKey, job)
 	case "app_deploy":
 		go executeAppDeployJob(apiBaseURL, apiKey, job)
+	case "frontend_env_sync":
+		executeFrontendEnvSyncJob(apiBaseURL, apiKey, job)
 	default:
 		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, fmt.Sprintf("tipo de job desconocido: %q", job.JobType))
 	}
@@ -68,6 +71,58 @@ func executeSystemServiceControlJob(apiBaseURL, apiKey string, job PendingJob) {
 		return
 	}
 	postJobResult(apiBaseURL, apiKey, job.ID, true, map[string]any{"unit": unit}, "")
+}
+
+func executeFrontendEnvSyncJob(apiBaseURL, apiKey string, job PendingJob) {
+	var payload struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(job.Payload, &payload); err != nil || payload.Token == "" {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, "payload inválido: falta token")
+		return
+	}
+	body, err := agentAPIRequest(context.Background(), apiBaseURL, apiKey, http.MethodPost, "/agent/frontend-env", map[string]any{"token": payload.Token})
+	if err != nil {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, err.Error())
+		return
+	}
+	var data struct {
+		CredentialsJSON string `json:"credentials_json"`
+		CredentialsPath string `json:"credentials_path"`
+		EnvFile         string `json:"env_file"`
+	}
+	if err := json.Unmarshal(body, &data); err != nil {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, "respuesta inválida de Cloud")
+		return
+	}
+	if !filepath.IsAbs(data.CredentialsPath) || !filepath.IsAbs(data.EnvFile) {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, "Cloud devolvió rutas no absolutas")
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(data.CredentialsPath), 0o700); err != nil {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, err.Error())
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(data.EnvFile), 0o700); err != nil {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, err.Error())
+		return
+	}
+	if err := os.WriteFile(data.CredentialsPath, []byte(data.CredentialsJSON), 0o600); err != nil {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, err.Error())
+		return
+	}
+	env := "GOOGLE_APPLICATION_CREDENTIALS=" + data.CredentialsPath + "\n"
+	if err := os.WriteFile(data.EnvFile, []byte(env), 0o600); err != nil {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, err.Error())
+		return
+	}
+	_ = os.Chmod(data.CredentialsPath, 0o600)
+	_ = os.Chmod(data.EnvFile, 0o600)
+	postJobResult(apiBaseURL, apiKey, job.ID, true, map[string]any{
+		"credentials_path": data.CredentialsPath,
+		"env_file":         data.EnvFile,
+		"message":          "Credenciales Firebase guardadas con permisos 600.",
+	}, "")
 }
 
 func executeAppDeployJob(apiBaseURL, apiKey string, job PendingJob) {
