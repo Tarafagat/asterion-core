@@ -108,3 +108,17 @@ func TestRunFastForward(t *testing.T) {
 		t.Fatalf("env/deploy command no ejecutado: %q %v", deployed, err)
 	}
 }
+
+func TestNormalizeAcceptsPluginService(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := normalize(Spec{Path: dir, RestartServices: []string{"asterion-transport"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(spec.RestartServices) != 1 || spec.RestartServices[0] != "asterion-transport" {
+		t.Fatalf("plugin no aceptado: %+v", spec.RestartServices)
+	}
+}

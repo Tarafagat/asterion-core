@@ -18,6 +18,7 @@ import (
 var (
 	branchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$`)
 	commitPattern = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
+	pluginPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 )
 
 type Spec struct {
@@ -122,11 +123,15 @@ func normalize(spec Spec) (Spec, error) {
 	cleanServices := make([]string, 0, len(spec.RestartServices))
 	for _, unit := range spec.RestartServices {
 		unit = strings.TrimSpace(unit)
-		if !sysservices.ValidUnitName(unit) {
-			return spec, fmt.Errorf("servicio inválido: %q", unit)
-		}
-		if sysservices.IsProtected(unit) {
-			return spec, fmt.Errorf("el servicio %q está protegido por Asterion", unit)
+		if strings.HasSuffix(unit, ".service") {
+			if !sysservices.ValidUnitName(unit) {
+				return spec, fmt.Errorf("servicio inválido: %q", unit)
+			}
+			if sysservices.IsProtected(unit) {
+				return spec, fmt.Errorf("el servicio %q está protegido por Asterion", unit)
+			}
+		} else if !pluginPattern.MatchString(unit) {
+			return spec, fmt.Errorf("servicio/plugin inválido: %q", unit)
 		}
 		if !seen[unit] {
 			seen[unit] = true
@@ -221,13 +226,21 @@ func Run(parent context.Context, spec Spec) (Result, error) {
 	}
 
 	for _, unit := range spec.RestartServices {
-		service, err := sysservices.Control("restart", unit)
-		if err != nil {
-			result.Steps = append(result.Steps, Step{Name: "restart " + unit, OK: false, Output: err.Error()})
-			return result, fmt.Errorf("no pude reiniciar %s: %w", unit, err)
+		if strings.HasSuffix(unit, ".service") {
+			service, err := sysservices.Control("restart", unit)
+			if err != nil {
+				result.Steps = append(result.Steps, Step{Name: "restart " + unit, OK: false, Output: err.Error()})
+				return result, fmt.Errorf("no pude reiniciar %s: %w", unit, err)
+			}
+			result.Services = append(result.Services, service)
+			result.Steps = append(result.Steps, Step{Name: "restart " + unit, OK: true})
+			continue
 		}
-		result.Services = append(result.Services, service)
-		result.Steps = append(result.Steps, Step{Name: "restart " + unit, OK: true})
+		output, err := restartAsterionPlugin(ctx, unit)
+		result.Steps = append(result.Steps, Step{Name: "restart plugin " + unit, OK: err == nil, Output: output})
+		if err != nil {
+			return result, fmt.Errorf("no pude reiniciar el plugin %s: %w", unit, err)
+		}
 	}
 
 	if spec.HealthURL != "" {
@@ -249,6 +262,16 @@ func Run(parent context.Context, spec Spec) (Result, error) {
 func gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	return truncate(strings.TrimSpace(string(out)), 6000), err
+}
+
+func restartAsterionPlugin(ctx context.Context, name string) (string, error) {
+	binary, err := exec.LookPath("asterion")
+	if err != nil {
+		binary = "/usr/local/bin/asterion"
+	}
+	cmd := exec.CommandContext(ctx, binary, "plugin", "restart", name)
 	out, err := cmd.CombinedOutput()
 	return truncate(strings.TrimSpace(string(out)), 6000), err
 }
