@@ -626,7 +626,7 @@ func pluginConfigCmd() *cobra.Command {
 		Use:   "config",
 		Short: "Configuración de un plugin (se guarda cifrada en esta máquina, nunca en el cliente)",
 	}
-	root.AddCommand(pluginConfigSetCmd(), pluginConfigShowCmd())
+	root.AddCommand(pluginConfigSetCmd(), pluginConfigShowCmd(), pluginConfigExportCmd())
 	return root
 }
 
