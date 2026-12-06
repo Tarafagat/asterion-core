@@ -27,6 +27,14 @@ func tasksLocalCmd() *cobra.Command {
 		tasksLocalAddPhaseCmd(),
 		tasksLocalAddTaskCmd(),
 		tasksLocalStatusCmd(),
+		tasksLocalEditStageCmd(),
+		tasksLocalRmStageCmd(),
+		tasksLocalEditPhaseCmd(),
+		tasksLocalRmPhaseCmd(),
+		tasksLocalMovePhaseCmd(),
+		tasksLocalEditTaskCmd(),
+		tasksLocalRmTaskCmd(),
+		tasksLocalMoveTaskCmd(),
 		tasksLocalImportCmd(),
 		tasksLocalExportCmd(),
 		tasksLocalValidateCmd(),
@@ -72,7 +80,7 @@ func tasksLocalInitCmd() *cobra.Command {
 }
 
 func tasksLocalBoardCmd() *cobra.Command {
-	var dir string
+	var dir, status, stage, text string
 	var asJSON bool
 	cmd := &cobra.Command{
 		Use:   "board",
@@ -86,11 +94,14 @@ func tasksLocalBoardCmd() *cobra.Command {
 				printJSON(project)
 				return nil
 			}
-			printLocalBoard(project)
+			printLocalBoardFiltered(project, status, stage, text)
 			return nil
 		},
 	}
 	cmd.Flags().StringVar(&dir, "dir", ".", "Directorio del proyecto")
+	cmd.Flags().StringVar(&status, "status", "", "Filtrar por estado: pendiente|en_progreso|completada")
+	cmd.Flags().StringVar(&stage, "stage", "", "Filtrar por nombre o ID de etapa")
+	cmd.Flags().StringVar(&text, "query", "", "Filtrar por texto en etapa/fase/tarea")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Salida JSON")
 	return cmd
 }
@@ -197,6 +208,216 @@ func tasksLocalStatusCmd() *cobra.Command {
 			}
 			fmt.Printf("✓ %s → %s\n", task.ID, task.Status)
 			return nil
+		},
+	}
+	cmd.Flags().StringVar(&dir, "dir", ".", "Directorio del proyecto")
+	return cmd
+}
+
+func tasksLocalEditStageCmd() *cobra.Command {
+	var dir, name, desc string
+	cmd := &cobra.Command{
+		Use:   "edit-stage <stage-id>",
+		Short: "Edita el nombre/descripción de una etapa local",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			project, root, err := localtasks.Load(dir)
+			if err != nil {
+				return err
+			}
+			stage := project.Stage(args[0])
+			if stage == nil {
+				return fmt.Errorf("etapa no encontrada: %s", args[0])
+			}
+			if name == "" {
+				name = stage.Name
+			}
+			updated, err := project.EditStage(args[0], name, desc)
+			if err != nil {
+				return err
+			}
+			if err := project.Save(root); err != nil {
+				return err
+			}
+			fmt.Printf("✓ Etapa %s · %s\n", updated.ID, updated.Name)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&dir, "dir", ".", "Directorio del proyecto")
+	cmd.Flags().StringVar(&name, "name", "", "Nuevo nombre")
+	cmd.Flags().StringVar(&desc, "desc", "", "Nueva descripción")
+	return cmd
+}
+
+func tasksLocalRmStageCmd() *cobra.Command {
+	var dir string
+	cmd := &cobra.Command{
+		Use:   "rm-stage <stage-id>",
+		Short: "Elimina una etapa local y sus fases/tareas",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			project, root, err := localtasks.Load(dir)
+			if err != nil {
+				return err
+			}
+			if err := project.DeleteStage(args[0]); err != nil {
+				return err
+			}
+			return project.Save(root)
+		},
+	}
+	cmd.Flags().StringVar(&dir, "dir", ".", "Directorio del proyecto")
+	return cmd
+}
+
+func tasksLocalEditPhaseCmd() *cobra.Command {
+	var dir, name, desc string
+	cmd := &cobra.Command{
+		Use:   "edit-phase <phase-id>",
+		Short: "Edita el nombre/descripción de una fase local",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			project, root, err := localtasks.Load(dir)
+			if err != nil {
+				return err
+			}
+			_, phase := project.FindPhase(args[0])
+			if phase == nil {
+				return fmt.Errorf("fase no encontrada: %s", args[0])
+			}
+			if name == "" {
+				name = phase.Name
+			}
+			updated, err := project.EditPhase(args[0], name, desc)
+			if err != nil {
+				return err
+			}
+			if err := project.Save(root); err != nil {
+				return err
+			}
+			fmt.Printf("✓ Fase %s · %s\n", updated.ID, updated.Name)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&dir, "dir", ".", "Directorio del proyecto")
+	cmd.Flags().StringVar(&name, "name", "", "Nuevo nombre")
+	cmd.Flags().StringVar(&desc, "desc", "", "Nueva descripción")
+	return cmd
+}
+
+func tasksLocalRmPhaseCmd() *cobra.Command {
+	var dir string
+	cmd := &cobra.Command{
+		Use:   "rm-phase <phase-id>",
+		Short: "Elimina una fase local y sus tareas",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			project, root, err := localtasks.Load(dir)
+			if err != nil {
+				return err
+			}
+			if err := project.DeletePhase(args[0]); err != nil {
+				return err
+			}
+			return project.Save(root)
+		},
+	}
+	cmd.Flags().StringVar(&dir, "dir", ".", "Directorio del proyecto")
+	return cmd
+}
+
+func tasksLocalMovePhaseCmd() *cobra.Command {
+	var dir string
+	cmd := &cobra.Command{
+		Use:   "move-phase <phase-id> <stage-id>",
+		Short: "Mueve una fase local a otra etapa",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			project, root, err := localtasks.Load(dir)
+			if err != nil {
+				return err
+			}
+			if err := project.MovePhase(args[0], args[1]); err != nil {
+				return err
+			}
+			return project.Save(root)
+		},
+	}
+	cmd.Flags().StringVar(&dir, "dir", ".", "Directorio del proyecto")
+	return cmd
+}
+
+func tasksLocalEditTaskCmd() *cobra.Command {
+	var dir, title, desc string
+	cmd := &cobra.Command{
+		Use:   "edit-task <task-id>",
+		Short: "Edita el título/descripción de una tarea local",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			project, root, err := localtasks.Load(dir)
+			if err != nil {
+				return err
+			}
+			_, _, task := project.FindTask(args[0])
+			if task == nil {
+				return fmt.Errorf("tarea no encontrada: %s", args[0])
+			}
+			if title == "" {
+				title = task.Title
+			}
+			updated, err := project.EditTask(args[0], title, desc)
+			if err != nil {
+				return err
+			}
+			if err := project.Save(root); err != nil {
+				return err
+			}
+			fmt.Printf("✓ Tarea %s · %s\n", updated.ID, updated.Title)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&dir, "dir", ".", "Directorio del proyecto")
+	cmd.Flags().StringVar(&title, "title", "", "Nuevo título")
+	cmd.Flags().StringVar(&desc, "desc", "", "Nueva descripción")
+	return cmd
+}
+
+func tasksLocalRmTaskCmd() *cobra.Command {
+	var dir string
+	cmd := &cobra.Command{
+		Use:   "rm-task <task-id>",
+		Short: "Elimina una tarea local",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			project, root, err := localtasks.Load(dir)
+			if err != nil {
+				return err
+			}
+			if err := project.DeleteTask(args[0]); err != nil {
+				return err
+			}
+			return project.Save(root)
+		},
+	}
+	cmd.Flags().StringVar(&dir, "dir", ".", "Directorio del proyecto")
+	return cmd
+}
+
+func tasksLocalMoveTaskCmd() *cobra.Command {
+	var dir string
+	cmd := &cobra.Command{
+		Use:   "move-task <task-id> <phase-id>",
+		Short: "Mueve una tarea local a otra fase",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			project, root, err := localtasks.Load(dir)
+			if err != nil {
+				return err
+			}
+			if err := project.MoveTask(args[0], args[1]); err != nil {
+				return err
+			}
+			return project.Save(root)
 		},
 	}
 	cmd.Flags().StringVar(&dir, "dir", ".", "Directorio del proyecto")
@@ -402,7 +623,8 @@ func tasksLocalPullCmd() *cobra.Command {
 	return cmd
 }
 
-func printLocalBoard(project *localtasks.Project) {
+func printLocalBoardFiltered(project *localtasks.Project, status, stageFilter, text string) {
+	query := strings.ToLower(strings.TrimSpace(text))
 	fmt.Printf("%s\n", project.Name)
 	if project.CloudProjectSlug != "" {
 		fmt.Printf("Cloud: %s (sincronización explícita)\n", project.CloudProjectSlug)
@@ -410,20 +632,43 @@ func printLocalBoard(project *localtasks.Project) {
 		fmt.Println("Cloud: no conectado")
 	}
 	for _, stage := range project.Stages {
-		fmt.Printf("\n[%s] %s\n", stage.ID, stage.Name)
-		if stage.Description != "" {
-			fmt.Printf("  %s\n", stage.Description)
+		if stageFilter != "" && !strings.EqualFold(stage.ID, stageFilter) && !strings.EqualFold(stage.Name, stageFilter) {
+			continue
 		}
+		stageMatches := query == "" || strings.Contains(strings.ToLower(stage.Name+" "+stage.Description), query)
+		var lines []string
 		for _, phase := range stage.Phases {
-			fmt.Printf("  [%s] %s\n", phase.ID, phase.Name)
+			phaseMatches := query == "" || strings.Contains(strings.ToLower(phase.Name+" "+phase.Description), query)
+			var taskLines []string
 			for _, task := range phase.Tasks {
+				if status != "" && task.Status != status {
+					continue
+				}
+				if query != "" && !stageMatches && !phaseMatches && !strings.Contains(strings.ToLower(task.Title+" "+task.Description), query) {
+					continue
+				}
 				mark := " "
 				if task.Status == "completada" {
 					mark = "x"
 				} else if task.Status == "en_progreso" {
 					mark = "~"
 				}
-				fmt.Printf("    [%s] [%s] %s\n", task.ID, mark, task.Title)
+				taskLines = append(taskLines, fmt.Sprintf("    [%s] [%s] %s", task.ID, mark, task.Title))
+			}
+			if len(taskLines) > 0 {
+				if stageMatches || phaseMatches || query == "" {
+					lines = append(lines, fmt.Sprintf("  [%s] %s", phase.ID, phase.Name))
+				}
+				lines = append(lines, taskLines...)
+			}
+		}
+		if len(lines) == 0 && (stageMatches || query == "") {
+			lines = []string{}
+		}
+		if len(lines) > 0 || (query == "" && stageFilter != "") || (query == "" && stageFilter == "") {
+			fmt.Printf("\n[%s] %s\n", stage.ID, stage.Name)
+			for _, line := range lines {
+				fmt.Println(line)
 			}
 		}
 	}

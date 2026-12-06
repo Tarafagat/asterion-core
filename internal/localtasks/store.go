@@ -198,6 +198,114 @@ func (p *Project) AddTask(phaseID, title, description, status string) (*Task, er
 	return &phase.Tasks[len(phase.Tasks)-1], nil
 }
 
+func (p *Project) EditStage(stageID, name, description string) (*Stage, error) {
+	stage := p.Stage(stageID)
+	if stage == nil {
+		return nil, fmt.Errorf("etapa no encontrada: %s", stageID)
+	}
+	if strings.TrimSpace(name) == "" {
+		return nil, fmt.Errorf("la etapa necesita un nombre")
+	}
+	stage.Name = strings.TrimSpace(name)
+	stage.Description = strings.TrimSpace(description)
+	return stage, nil
+}
+
+func (p *Project) DeleteStage(stageID string) error {
+	for i := range p.Stages {
+		if p.Stages[i].ID == stageID {
+			p.Stages = append(p.Stages[:i], p.Stages[i+1:]...)
+			return nil
+		}
+	}
+	return fmt.Errorf("etapa no encontrada: %s", stageID)
+}
+
+func (p *Project) EditPhase(phaseID, name, description string) (*Phase, error) {
+	_, phase := p.FindPhase(phaseID)
+	if phase == nil {
+		return nil, fmt.Errorf("fase no encontrada: %s", phaseID)
+	}
+	if strings.TrimSpace(name) == "" {
+		return nil, fmt.Errorf("la fase necesita un nombre")
+	}
+	phase.Name = strings.TrimSpace(name)
+	phase.Description = strings.TrimSpace(description)
+	return phase, nil
+}
+
+func (p *Project) DeletePhase(phaseID string) error {
+	for si := range p.Stages {
+		for pi := range p.Stages[si].Phases {
+			if p.Stages[si].Phases[pi].ID == phaseID {
+				p.Stages[si].Phases = append(p.Stages[si].Phases[:pi], p.Stages[si].Phases[pi+1:]...)
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("fase no encontrada: %s", phaseID)
+}
+
+func (p *Project) MovePhase(phaseID, targetStageID string) error {
+	target := p.Stage(targetStageID)
+	if target == nil {
+		return fmt.Errorf("etapa destino no encontrada: %s", targetStageID)
+	}
+	_, phase := p.FindPhase(phaseID)
+	if phase == nil {
+		return fmt.Errorf("fase no encontrada: %s", phaseID)
+	}
+	copyPhase := *phase
+	_ = p.DeletePhase(phaseID)
+	target.Phases = append(target.Phases, copyPhase)
+	return nil
+}
+
+func (p *Project) EditTask(taskID, title, description string) (*Task, error) {
+	_, _, task := p.FindTask(taskID)
+	if task == nil {
+		return nil, fmt.Errorf("tarea no encontrada: %s", taskID)
+	}
+	if strings.TrimSpace(title) == "" {
+		return nil, fmt.Errorf("la tarea necesita un título")
+	}
+	task.Title = strings.TrimSpace(title)
+	task.Description = strings.TrimSpace(description)
+	return task, nil
+}
+
+func (p *Project) DeleteTask(taskID string) error {
+	for si := range p.Stages {
+		for pi := range p.Stages[si].Phases {
+			for ti := range p.Stages[si].Phases[pi].Tasks {
+				if p.Stages[si].Phases[pi].Tasks[ti].ID == taskID {
+					p.Stages[si].Phases[pi].Tasks = append(
+						p.Stages[si].Phases[pi].Tasks[:ti],
+						p.Stages[si].Phases[pi].Tasks[ti+1:]...,
+					)
+					return nil
+				}
+			}
+		}
+	}
+	return fmt.Errorf("tarea no encontrada: %s", taskID)
+}
+
+func (p *Project) MoveTask(taskID, targetPhaseID string) error {
+	_, target := p.FindPhase(targetPhaseID)
+	if target == nil {
+		return fmt.Errorf("fase destino no encontrada: %s", targetPhaseID)
+	}
+	_, _, task := p.FindTask(taskID)
+	if task == nil {
+		return fmt.Errorf("tarea no encontrada: %s", taskID)
+	}
+	copyTask := *task
+	_ = p.DeleteTask(taskID)
+	target.Tasks = append(target.Tasks, copyTask)
+	return nil
+}
+
 func (p *Project) SetStatus(taskID, status string) (*Task, error) {
 	if !ValidStatus(status) {
 		return nil, fmt.Errorf("estado inválido: %s", status)
