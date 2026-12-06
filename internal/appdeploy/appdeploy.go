@@ -60,8 +60,7 @@ func normalize(spec Spec) (Spec, error) {
 	if err != nil {
 		return spec, fmt.Errorf("path inválido: %w", err)
 	}
-	info, err := os.Stat(filepath.Join(path, ".git"))
-	if err != nil || !info.IsDir() {
+	if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
 		return spec, fmt.Errorf("%s no es un repositorio git (falta .git)", path)
 	}
 	spec.Path = path
