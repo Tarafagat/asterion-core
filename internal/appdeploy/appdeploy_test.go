@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -38,6 +39,9 @@ func TestNormalizeAcceptsRepo(t *testing.T) {
 }
 
 func TestNormalizeRejectsProtectedService(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("las unidades protegidas de systemd solo aplican en Linux")
+	}
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o755); err != nil {
 		t.Fatal(err)
