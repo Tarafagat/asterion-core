@@ -772,7 +772,7 @@ func schtasksStatus(taskName string) string {
 // agentVersion se manda en cada heartbeat — Asterion Cloud lo muestra en el
 // panel del agente y lo compara contra versiones disponibles (spec §49).
 // Sin un mecanismo de release todavía, queda fijo acá a mano por ahora.
-const agentVersion = "0.1.0"
+var agentVersion = version
 
 func agentRunCmd() *cobra.Command {
 	var localID string
