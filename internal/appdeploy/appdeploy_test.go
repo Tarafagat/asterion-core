@@ -85,7 +85,14 @@ func TestRunFastForward(t *testing.T) {
 	run(source, "push", "origin", "main")
 	want := run(source, "rev-parse", "HEAD")
 
-	result, err := Run(context.Background(), Spec{Path: deploy, BuildCommand: "true"})
+	envFile := filepath.Join(t.TempDir(), "deploy.env")
+	if err := os.WriteFile(envFile, []byte("FOO=bar\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Run(context.Background(), Spec{
+		Path: deploy, BuildCommand: "true", EnvFile: envFile,
+		DeployCommand: `printf %s "$FOO" > deployed.txt`,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,5 +102,9 @@ func TestRunFastForward(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(deploy, "app.txt"))
 	if err != nil || string(data) != "v2\n" {
 		t.Fatalf("archivo no actualizado: %q %v", data, err)
+	}
+	deployed, err := os.ReadFile(filepath.Join(deploy, "deployed.txt"))
+	if err != nil || string(deployed) != "bar" {
+		t.Fatalf("env/deploy command no ejecutado: %q %v", deployed, err)
 	}
 }

@@ -26,6 +26,8 @@ type Spec struct {
 	Branch          string   `json:"branch,omitempty"`
 	Commit          string   `json:"commit,omitempty"`
 	BuildCommand    string   `json:"build_command,omitempty"`
+	DeployCommand   string   `json:"deploy_command,omitempty"`
+	EnvFile         string   `json:"env_file,omitempty"`
 	RestartServices []string `json:"restart_services,omitempty"`
 	HealthURL       string   `json:"health_url,omitempty"`
 	TimeoutSeconds  int      `json:"timeout_seconds,omitempty"`
@@ -88,6 +90,23 @@ func normalize(spec Spec) (Spec, error) {
 
 	if len(spec.BuildCommand) > 2000 {
 		return spec, fmt.Errorf("build_command supera 2000 caracteres")
+	}
+	if len(spec.DeployCommand) > 2000 {
+		return spec, fmt.Errorf("deploy_command supera 2000 caracteres")
+	}
+	if strings.TrimSpace(spec.EnvFile) != "" {
+		envPath, err := filepath.Abs(strings.TrimSpace(spec.EnvFile))
+		if err != nil {
+			return spec, fmt.Errorf("env_file inválido: %w", err)
+		}
+		info, err := os.Stat(envPath)
+		if err != nil || !info.Mode().IsRegular() {
+			return spec, fmt.Errorf("env_file %s no existe o no es un archivo regular", envPath)
+		}
+		if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+			return spec, fmt.Errorf("env_file %s es accesible por grupo/otros; ejecuta chmod 600", envPath)
+		}
+		spec.EnvFile = envPath
 	}
 	if spec.TimeoutSeconds <= 0 {
 		spec.TimeoutSeconds = 300
@@ -173,11 +192,23 @@ func Run(parent context.Context, spec Spec) (Result, error) {
 		return result, fmt.Errorf("HEAD quedó en %s, no en el commit solicitado %s", result.CommitAfter, spec.Commit)
 	}
 
+	commandEnv, err := loadEnvFile(spec.EnvFile)
+	if err != nil {
+		return result, err
+	}
 	if spec.BuildCommand != "" {
-		out, err := shellOutput(ctx, spec.Path, spec.BuildCommand)
+		out, err := shellOutput(ctx, spec.Path, spec.BuildCommand, commandEnv)
 		result.Steps = append(result.Steps, Step{Name: "build", OK: err == nil, Output: truncate(out, 6000)})
 		if err != nil {
 			return result, fmt.Errorf("build falló: %v", err)
+		}
+	}
+
+	if spec.DeployCommand != "" {
+		out, err := shellOutput(ctx, spec.Path, spec.DeployCommand, commandEnv)
+		result.Steps = append(result.Steps, Step{Name: "deploy", OK: err == nil, Output: truncate(out, 6000)})
+		if err != nil {
+			return result, fmt.Errorf("deploy falló: %v", err)
 		}
 	}
 
@@ -214,7 +245,7 @@ func gitOutput(ctx context.Context, dir string, args ...string) (string, error) 
 	return truncate(strings.TrimSpace(string(out)), 6000), err
 }
 
-func shellOutput(ctx context.Context, dir, command string) (string, error) {
+func shellOutput(ctx context.Context, dir, command string, env []string) (string, error) {
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
 		cmd = exec.CommandContext(ctx, "cmd", "/C", command)
@@ -222,8 +253,41 @@ func shellOutput(ctx context.Context, dir, command string) (string, error) {
 		cmd = exec.CommandContext(ctx, "sh", "-lc", command)
 	}
 	cmd.Dir = dir
+	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	return truncate(strings.TrimSpace(string(out)), 6000), err
+}
+
+var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func loadEnvFile(path string) ([]string, error) {
+	env := os.Environ()
+	if path == "" {
+		return env, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("no pude leer env_file: %w", err)
+	}
+	for number, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		key = strings.TrimSpace(key)
+		if !ok || !envKeyPattern.MatchString(key) {
+			return nil, fmt.Errorf("env_file línea %d inválida", number+1)
+		}
+		value = strings.TrimSpace(value)
+		if len(value) >= 2 {
+			if (value[0] == '"' && value[len(value)-1] == '"') || (value[0] == '\'' && value[len(value)-1] == '\'') {
+				value = value[1 : len(value)-1]
+			}
+		}
+		env = append(env, key+"="+value)
+	}
+	return env, nil
 }
 
 func healthCheck(ctx context.Context, url string) (int, error) {
