@@ -630,6 +630,27 @@ func pluginConfigCmd() *cobra.Command {
 	return root
 }
 
+func pluginConfigExportCmd() *cobra.Command {
+	var out string
+	var force bool
+	cmd := &cobra.Command{
+		Use:   "export <name>",
+		Short: "Exporta la configuración completa a un .env 600 (runtime + fallbacks standalone)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			path, err := plugins.ExportEnv(args[0], out, force)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("✓ Configuración exportada a %s (600)\n", path)
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&out, "out", "", "Archivo de salida (default <plugin>/.asterion/env)")
+	cmd.Flags().BoolVar(&force, "force", false, "Reemplaza el archivo si ya existe")
+	return cmd
+}
+
 func pluginConfigSetCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
