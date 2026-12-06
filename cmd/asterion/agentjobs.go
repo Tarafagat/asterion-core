@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"asterion-core/internal/appdeploy"
 	"asterion-core/internal/dbbackup"
@@ -36,6 +38,8 @@ func executeJob(apiBaseURL, apiKey string, job PendingJob) {
 		go executeAppDeployJob(apiBaseURL, apiKey, job)
 	case "frontend_env_sync":
 		executeFrontendEnvSyncJob(apiBaseURL, apiKey, job)
+	case "database_query", "database_execute":
+		executeDatabaseSQLJob(apiBaseURL, apiKey, job)
 	default:
 		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, fmt.Sprintf("tipo de job desconocido: %q", job.JobType))
 	}
@@ -71,6 +75,71 @@ func executeSystemServiceControlJob(apiBaseURL, apiKey string, job PendingJob) {
 		return
 	}
 	postJobResult(apiBaseURL, apiKey, job.ID, true, map[string]any{"unit": unit}, "")
+}
+
+func executeDatabaseSQLJob(apiBaseURL, apiKey string, job PendingJob) {
+	var payload struct {
+		ConnectionID int    `json:"connection_id"`
+		Query        string `json:"query"`
+		MaxRows      int    `json:"max_rows"`
+	}
+	if err := json.Unmarshal(job.Payload, &payload); err != nil || payload.ConnectionID == 0 || strings.TrimSpace(payload.Query) == "" {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, "payload inválido: connection_id/query")
+		return
+	}
+	body, err := agentAPIRequest(context.Background(), apiBaseURL, apiKey, http.MethodGet, fmt.Sprintf("/agent/database-connections/%d/credentials", payload.ConnectionID), nil)
+	if err != nil {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, err.Error())
+		return
+	}
+	var creds struct {
+		Engine       string `json:"engine"`
+		Host         string `json:"host"`
+		Port         int    `json:"port"`
+		DatabaseName string `json:"database_name"`
+		DBUsername   string `json:"db_username"`
+		DBPassword   string `json:"db_password"`
+	}
+	if err := json.Unmarshal(body, &creds); err != nil {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, "respuesta de credenciales inválida")
+		return
+	}
+	var cmd *exec.Cmd
+	query := strings.TrimSpace(payload.Query)
+	if job.JobType == "database_query" {
+		if !strings.HasPrefix(strings.ToLower(query), "select") && !strings.HasPrefix(strings.ToLower(query), "show") && !strings.HasPrefix(strings.ToLower(query), "explain") && !strings.HasPrefix(strings.ToLower(query), "describe") {
+			postJobResult(apiBaseURL, apiKey, job.ID, false, nil, "database_query solo permite lectura")
+			return
+		}
+	}
+	if creds.Engine == "mysql" {
+		args := []string{"--batch", "--raw", "--skip-column-names", "-h", creds.Host, "-P", fmt.Sprintf("%d", creds.Port), "-u", creds.DBUsername, "-D", creds.DatabaseName}
+		if job.JobType == "database_query" {
+			args = append(args, "-e", query)
+			cmd = exec.Command("mysql", args...)
+		} else {
+			cmd = exec.Command("mysql", args...)
+			cmd.Stdin = strings.NewReader(query)
+		}
+		cmd.Env = append(os.Environ(), "MYSQL_PWD="+creds.DBPassword)
+	} else if creds.Engine == "postgres" {
+		args := []string{"-h", creds.Host, "-p", fmt.Sprintf("%d", creds.Port), "-U", creds.DBUsername, "-d", creds.DatabaseName, "-A", "-t", "-c", query}
+		cmd = exec.Command("psql", args...)
+		cmd.Env = append(os.Environ(), "PGPASSWORD="+creds.DBPassword)
+	} else {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, nil, "motor de base de datos no soportado")
+		return
+	}
+	out, err := cmd.CombinedOutput()
+	output := strings.TrimSpace(string(out))
+	if len(output) > 50000 {
+		output = output[:50000] + "\n...[truncado]"
+	}
+	if err != nil {
+		postJobResult(apiBaseURL, apiKey, job.ID, false, map[string]any{"output": output}, fmt.Sprintf("SQL falló: %v", err))
+		return
+	}
+	postJobResult(apiBaseURL, apiKey, job.ID, true, map[string]any{"output": output}, "")
 }
 
 func executeFrontendEnvSyncJob(apiBaseURL, apiKey string, job PendingJob) {
