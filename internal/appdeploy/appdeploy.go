@@ -46,6 +46,7 @@ type Result struct {
 	CommitBefore string             `json:"commit_before"`
 	CommitAfter  string             `json:"commit_after"`
 	Changed      bool               `json:"changed"`
+	Stashed      string             `json:"stashed,omitempty"`
 	Steps        []Step             `json:"steps"`
 	Services     []sysservices.Unit `json:"services,omitempty"`
 	HealthOK     bool               `json:"health_ok,omitempty"`
